@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tugas 3 Vue.js - Pemesanan Bahan Ajar SITTA UT</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <app-header
+      :title="appTitle"
+      :subtitle-html="subtitleHtml"
+      :total-orders="orders.length">
+    </app-header>
+
+    <main class="container">
+      <section class="toolbar panel">
+        <div>
+          <label for="search">Cari bahan ajar</label>
+          <input
+            id="search"
+            v-model="searchKeyword"
+            @keyup.enter="focusFirstBook"
+            type="text"
+            placeholder="Contoh: akuntansi, manajemen, matematika" />
+          <small v-show="searchMessage">{{ searchMessage }}</small>
+        </div>
+
+        <div>
+          <label for="category">Filter program studi</label>
+          <select id="category" v-model="selectedCategory">
+            <option value="Semua">Semua Program Studi</option>
+            <option v-for="(program, index) in categories" :key="index" :value="program">
+              {{ index + 1 }}. {{ program }}
+            </option>
+          </select>
+        </div>
+
+        <div class="mini-stat">
+          <span>Total pilihan</span>
+          <strong>{{ filteredBooks.length }}</strong>
+        </div>
+
+        <div class="mini-stat">
+          <span>Total stok</span>
+          <strong>{{ totalAvailableStock }}</strong>
+        </div>
+      </section>
+
+      <section class="grid-layout">
+        <section>
+          <div class="section-title">
+            <h2>Daftar Bahan Ajar</h2>
+            <p v-text="listInfo"></p>
+          </div>
+
+          <book-list
+            :books="filteredBooks"
+            :selected-book-id="selectedBookId"
+            @choose-book="chooseBook">
+          </book-list>
+
+          <div class="panel empty" v-if="filteredBooks.length === 0">
+            Data bahan ajar tidak ditemukan. Silakan ubah kata kunci atau program studi.
+          </div>
+        </section>
+
+        <aside>
+          <order-form
+            :selected-book="selectedBook"
+            :distribution-map="distributionMap"
+            @save-order="saveOrder">
+          </order-form>
+        </aside>
+      </section>
+
+      <section class="grid-layout bottom-layout">
+        <order-summary :orders="orders" @delete-order="deleteOrder"></order-summary>
+
+        <section class="panel">
+          <h2>Informasi Distribusi</h2>
+          <p>
+            Wilayah distribusi ditampilkan menggunakan <strong>v-for</strong> dengan name based index.
+          </p>
+          <ul class="distribution-list">
+            <li v-for="(estimasi, wilayah) in distributionMap" :key="wilayah">
+              <strong>{{ wilayah | uppercaseText }}</strong> — estimasi {{ estimasi }} hari kerja
+            </li>
+          </ul>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <template id="app-header-template">
+    <header class="hero">
+      <div class="container hero-content">
+        <div>
+          <p class="eyebrow">Universitas Terbuka</p>
+          <h1>{{ title }}</h1>
+          <p v-html="subtitleHtml"></p>
+        </div>
+        <div class="hero-card">
+          <span>Pesanan dibuat</span>
+          <strong>{{ totalOrders }}</strong>
+        </div>
+      </div>
+    </header>
+  </template>
+
+  <template id="book-list-template">
+    <div class="book-grid">
+      <book-card
+        v-for="(book, index) in books"
+        :key="book.id"
+        :book="book"
+        :number="index + 1"
+        :selected="book.id === selectedBookId"
+        @choose="$emit('choose-book', book.id)">
+      </book-card>
+    </div>
+  </template>
+
+  <template id="book-card-template">
+    <article
+      class="book-card"
+      :class="{ active: selected, danger: book.stok <= 5 && book.stok > 0, emptyStock: book.stok <= 0 }"
+      @click="$emit('choose')"
+      @mouseover="hovered = true"
+      @mouseleave="hovered = false">
+      <div class="book-topline">
+        <span class="number">#{{ number }}</span>
+        <span class="badge" v-if="book.stok > 20">Stok Aman</span>
+        <span class="badge warning" v-else-if="book.stok > 5">Stok Terbatas</span>
+        <span class="badge danger" v-else-if="book.stok > 0">Hampir Habis</span>
+        <span class="badge empty" v-else>Stok Habis</span>
+      </div>
+      <h3>{{ book.judul | trimText(56) }}</h3>
+      <p>{{ book.kode }} · {{ book.program }}</p>
+      <p class="muted" v-text="book.deskripsi"></p>
+      <div class="book-meta">
+        <strong>{{ book.harga | rupiah }}</strong>
+        <span>Stok: {{ book.stok }}</span>
+      </div>
+      <small v-show="hovered">Klik kartu untuk memilih bahan ajar ini.</small>
+    </article>
+  </template>
+
+  <template id="order-form-template">
+    <section class="panel sticky-card">
+      <h2>Form Pemesanan</h2>
+      <p v-if="selectedBook">
+        Bahan ajar dipilih: <strong>{{ selectedBook.judul }}</strong><br />
+        <small>Sisa stok saat ini: <strong>{{ selectedBook.stok }}</strong></small>
+      </p>
+      <p v-else class="warning-text">
+        Pilih bahan ajar terlebih dahulu dari daftar di sebelah kiri.
+      </p>
+
+      <form @submit.prevent="submitOrder" @keyup.enter="trySubmitFromKeyboard">
+        <label>Nama Mahasiswa</label>
+        <input v-model.trim="form.nama" type="text" placeholder="Masukkan nama lengkap" />
+
+        <label>NIM</label>
+        <input v-model.trim="form.nim" type="text" placeholder="Contoh: 041234567" />
+
+        <label>Email</label>
+        <input v-model.trim="form.email" type="email" placeholder="nama@email.com" />
+
+        <label>Jumlah</label>
+        <input
+          v-model.number="form.jumlah"
+          type="number"
+          min="1"
+          :max="selectedBook ? selectedBook.stok : 1"
+          :disabled="!selectedBook || selectedBook.stok <= 0" />
+
+        <label>Wilayah Pengiriman</label>
+        <select v-model="form.wilayah">
+          <option disabled value="">Pilih wilayah</option>
+          <option v-for="(estimasi, wilayah) in distributionMap" :key="wilayah" :value="wilayah">
+            {{ wilayah }} - estimasi {{ estimasi }} hari
+          </option>
+        </select>
+
+        <label>Alamat</label>
+        <textarea v-model.trim="form.alamat" placeholder="Masukkan alamat lengkap"></textarea>
+
+        <label>Catatan</label>
+        <input v-model.trim="form.catatan" type="text" placeholder="Opsional" />
+
+        <label class="checkbox-line">
+          <input v-model="form.setuju" type="checkbox" />
+          Saya menyetujui data pesanan sudah benar.
+        </label>
+
+        <div class="message-box" v-if="statusMessage" :class="statusType">
+          {{ statusMessage }}
+        </div>
+
+        <div class="total-box" v-if="selectedBook">
+          <span>Total bahan ajar</span>
+          <strong>{{ subtotal | rupiah }}</strong>
+          <span>Ongkir</span>
+          <strong>{{ ongkir | rupiah }}</strong>
+          <span>Total bayar</span>
+          <strong>{{ total | rupiah }}</strong>
+        </div>
+
+        <div class="button-row">
+          <button type="submit" :disabled="!selectedBook || selectedBook.stok <= 0">Simpan Pesanan</button>
+          <button type="button" class="secondary" @click="resetForm">Reset</button>
+        </div>
+      </form>
+    </section>
+  </template>
+
+  <template id="order-summary-template">
+    <section class="panel">
+      <h2>Ringkasan Pesanan</h2>
+      <p v-if="orders.length === 0" class="muted">Belum ada pesanan yang tersimpan.</p>
+
+      <div class="order-item" v-for="(order, index) in orders" :key="order.id">
+        <div>
+          <strong>{{ index + 1 }}. {{ order.nama }}</strong>
+          <p>{{ order.nim }} · {{ order.email }}</p>
+          <p>{{ order.bookTitle }} × {{ order.jumlah }} · {{ order.wilayah }}</p>
+          <small>{{ order.catatan || 'Tanpa catatan tambahan' }}</small>
+        </div>
+        <div class="order-price">
+          <strong>{{ order.total | rupiah }}</strong>
+          <button class="delete" @click="$emit('delete-order', order.id)">Hapus</button>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <script src="https://cdn.jsdelivr.net/npm/vue@2.7.16/dist/vue.js"></script>
+  <script src="src/data/books.js"></script>
+  <script src="src/components/AppHeader.js"></script>
+  <script src="src/components/BookCard.js"></script>
+  <script src="src/components/BookList.js"></script>
+  <script src="src/components/OrderForm.js"></script>
+  <script src="src/components/OrderSummary.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
